@@ -456,6 +456,24 @@
   .bd-qr-info{font-size:12px; line-height:1.45;}
   .bd-qr-info b{display:block; color:var(--glow); font-size:12px; margin-bottom:2px;}
   .bd-qr-info span{opacity:.75; display:block;}
+  .bd-card-box{
+    padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.16); display:none; flex-direction:column; gap:8px;
+  }
+  .bd-card-el{padding:10px 12px; border-radius:8px; background:#fff; color:#111;}
+  .bd-card-err{font-size:12px; color:#ff7b7b; min-height:14px;}
+  .seller-bar{
+    margin-top:20px; padding:14px 16px; border-radius:14px;
+    background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.14);
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+    font-size:12px;
+  }
+  .seller-bar .s-status{opacity:.85;}
+  .seller-bar .s-badge{
+    display:inline-block; padding:3px 9px; border-radius:999px; font-size:10px; font-weight:800;
+    text-transform:uppercase; letter-spacing:.08em; background:rgba(255,255,255,.12); margin-left:6px;
+  }
+  .seller-bar .s-badge.active{background:#3fa66b; color:#04100a;}
   .bd-confirm{
     background:rgba(255,255,255,.06); border:1px solid var(--glow); border-radius:16px;
     padding:20px; text-align:center; margin:auto 0;
@@ -606,6 +624,17 @@
             </button>
           </div>
           <div class="disclaimer">Concept only — nothing is charged</div>
+          <div class="seller-bar" id="sellerBar">
+            <div class="s-status">
+              <b>Stripe Connect Seller (v2):</b>
+              <span id="sellerStatusText">Not onboarded</span>
+              <span class="s-badge" id="sellerBadge">inactive</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="pillbtn" id="sellerOnboardBtn" style="padding:7px 14px;">Onboard Seller →</button>
+              <button type="button" class="pillbtn" id="sellerRefreshBtn" style="padding:7px 12px;display:none;">Check Status</button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -730,6 +759,10 @@
             <span>Payable: <strong id="upiQrAmt">$0.00</strong></span>
           </div>
         </div>
+        <div class="bd-card-box" id="stripeCardBox">
+          <div class="bd-card-el" id="stripeCardEl"></div>
+          <div class="bd-card-err" id="stripeCardErr"></div>
+        </div>
         <input id="orderName" type="text" placeholder="Your name (optional)">
         <input id="orderNote" type="text" placeholder="Order note (optional)">
       </div>
@@ -741,6 +774,7 @@
 
   <div id="toast"></div>
 
+<script src="https://js.stripe.com/v3/"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
@@ -1169,8 +1203,101 @@
   const orderPay = document.getElementById('orderPay');
   const upiQrBox = document.getElementById('upiQrBox');
   const upiQrAmt = document.getElementById('upiQrAmt');
+  const stripeCardBox = document.getElementById('stripeCardBox');
+  const stripeCardErr = document.getElementById('stripeCardErr');
   let lastOrderSummary = null;
   let trackTimer = null;
+
+  /* ---------- STRIPE CONNECT (v2 ONBOARDING + DIRECT CHARGE) ---------- */
+  let stripePublishableKey = '';
+  let activeSellerId = localStorage.getItem('lays_seller_id') || '';
+  let activeSellerAccountId = localStorage.getItem('lays_seller_acct') || '';
+  let activeSellerReady = false;
+  let stripeClient = null;
+  let stripeCardElement = null;
+  let mountedForAccount = '';
+
+  async function initStripeConfig(){
+    try {
+      const res = await fetch('/api/config');
+      if (res.ok){
+        const cfg = await res.json();
+        stripePublishableKey = cfg.publishableKey || '';
+      }
+    } catch { /* static hosting fallback */ }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('sellerId')){
+      activeSellerId = params.get('sellerId');
+      localStorage.setItem('lays_seller_id', activeSellerId);
+    }
+    if (activeSellerId) await refreshSellerStatus();
+  }
+
+  async function refreshSellerStatus(){
+    if (!activeSellerId) return;
+    const statusText = document.getElementById('sellerStatusText');
+    const badge = document.getElementById('sellerBadge');
+    const refreshBtn = document.getElementById('sellerRefreshBtn');
+    try {
+      const res = await fetch(`/api/sellers/${encodeURIComponent(activeSellerId)}/status`);
+      if (!res.ok) return;
+      const data = await res.json();
+      activeSellerAccountId = data.stripeAccountId || activeSellerAccountId;
+      if (activeSellerAccountId) localStorage.setItem('lays_seller_acct', activeSellerAccountId);
+      activeSellerReady = Boolean(data.isReady);
+      statusText.textContent = data.stripeAccountId ? `${data.stripeAccountId.slice(0, 14)}…` : 'Onboarded';
+      badge.textContent = data.cardPaymentsStatus || 'inactive';
+      badge.classList.toggle('active', activeSellerReady);
+      refreshBtn.style.display = 'inline-flex';
+      mountCardElementIfNeeded();
+    } catch { /* server not running */ }
+  }
+
+  function mountCardElementIfNeeded(){
+    if (
+      orderPay.value !== 'Credit / Debit Card' ||
+      !stripePublishableKey ||
+      !activeSellerAccountId ||
+      typeof window.Stripe !== 'function'
+    ) return;
+    if (mountedForAccount === activeSellerAccountId && stripeCardElement) return;
+    stripeClient = window.Stripe(stripePublishableKey, { stripeAccount: activeSellerAccountId });
+    const elements = stripeClient.elements();
+    stripeCardElement = elements.create('card');
+    document.getElementById('stripeCardEl').innerHTML = '';
+    stripeCardElement.mount('#stripeCardEl');
+    stripeCardElement.on('change', e => {
+      stripeCardErr.textContent = e.error ? e.error.message : '';
+    });
+    mountedForAccount = activeSellerAccountId;
+  }
+
+  document.getElementById('sellerOnboardBtn').onclick = async ()=>{
+    playClick();
+    try {
+      const res = await fetch('/api/sellers/onboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sellerId: activeSellerId || undefined,
+          email: 'selvantamil84786@gmail.com',
+          country: 'US',
+          website: 'https://phenomenal-monstera-b4d5dc.netlify.app',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Onboarding failed');
+      activeSellerId = data.sellerId;
+      activeSellerAccountId = data.stripeAccountId;
+      localStorage.setItem('lays_seller_id', activeSellerId);
+      localStorage.setItem('lays_seller_acct', activeSellerAccountId);
+      if (data.onboardingUrl) window.location.href = data.onboardingUrl;
+    } catch (err){
+      showToast(err.message || 'Start the Node server & set .env to onboard');
+    }
+  };
+  document.getElementById('sellerRefreshBtn').onclick = ()=>{ playClick(); refreshSellerStatus(); };
+  initStripeConfig();
 
   (function buildUpiQr(){
     const size = 21;
@@ -1189,6 +1316,9 @@
   })();
   function updatePayUI(){
     upiQrBox.style.display = orderPay.value === 'UPI / Instant Pay' ? 'flex' : 'none';
+    const showCard = orderPay.value === 'Credit / Debit Card' && Boolean(stripePublishableKey && activeSellerAccountId);
+    stripeCardBox.style.display = showCard ? 'flex' : 'none';
+    if (showCard) mountCardElementIfNeeded();
   }
   orderPay.addEventListener('change', updatePayUI);
   updatePayUI();
@@ -1310,12 +1440,50 @@
     playCrunch();
     const totalCount = basket.reduce((sum, item)=> sum + item.qty, 0);
     const totalAmt = basket.reduce((sum, item)=> sum + item.price * item.qty, 0);
-    const orderCode = '#LAYS-' + Math.floor(1000 + Math.random()*9000);
+    let orderCode = '#LAYS-' + Math.floor(1000 + Math.random()*9000);
     const mode = document.getElementById('orderMode').value;
     const pay = document.getElementById('orderPay').value;
     const name = document.getElementById('orderName').value.trim();
     const note = document.getElementById('orderNote').value.trim();
     const itemsSnapshot = basket.map(b=> ({ title: b.title, qty: b.qty, price: b.price, flavors: b.flavors.map(f=> f.name) }));
+
+    // If Credit / Debit Card is selected and Connect seller is active on the Node server, process real Direct Charge
+    if (pay === 'Credit / Debit Card' && stripeClient && stripeCardElement && activeSellerId){
+      stripeCardErr.textContent = '';
+      placeOrderBtn.disabled = true;
+      placeOrderBtn.textContent = 'Processing Card...';
+      try {
+        const piRes = await fetch('/api/checkout/payment-intent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sellerId: activeSellerId,
+            items: itemsSnapshot,
+            orderMode: mode,
+            customerName: name || null,
+            note: note || null,
+          }),
+        });
+        const piData = await piRes.json();
+        if (!piRes.ok) throw new Error(piData.error || 'Could not start payment');
+
+        const { error, paymentIntent } = await stripeClient.confirmCardPayment(piData.clientSecret, {
+          payment_method: { card: stripeCardElement },
+        });
+        if (error) throw new Error(error.message || 'Card payment failed');
+
+        if (paymentIntent && paymentIntent.status === 'succeeded'){
+          orderCode = piData.orderCode || orderCode;
+        }
+      } catch (err){
+        stripeCardErr.textContent = err.message || 'Payment failed';
+        placeOrderBtn.disabled = false;
+        placeOrderBtn.textContent = 'Place Concept Order';
+        return;
+      }
+      placeOrderBtn.disabled = false;
+      placeOrderBtn.textContent = 'Place Concept Order';
+    }
 
     lastOrderSummary = {
       orderId: orderCode,
