@@ -39,6 +39,33 @@ create policy "Allow public update order status"
   using (true)
   with check (true);
 
+create table if not exists public.sellers (
+  id uuid primary key default gen_random_uuid(),
+  email text not null unique,
+  country text not null default 'US',
+  website text,
+  stripe_account_id text unique,
+  card_payments_status text not null default 'inactive',
+  requirements_status text not null default 'currently_due',
+  payout_status text not null default 'ok',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.webhook_events (
+  event_id text primary key,
+  event_type text not null,
+  processed_at timestamptz not null default now()
+);
+
+alter table public.orders
+  add column if not exists stripe_payment_intent_id text,
+  add column if not exists stripe_account_id text,
+  add column if not exists application_fee_amount integer;
+
+alter table public.sellers enable row level security;
+alter table public.webhook_events enable row level security;
+
 create policy "Allow public insert signups"
   on public.signups for insert
   to public
