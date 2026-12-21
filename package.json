@@ -1,0 +1,28 @@
+{
+  "name": "lays-app",
+  "version": "1.0.0",
+  "description": "[![Live on Netlify](https://img.shields.io/badge/Live%20Demo-Netlify-00C7B7?style=for-the-badge&logo=netlify&logoColor=white)](https://phenomenal-monstera-b4d5dc.netlify.app/) [![Supabase](https://img.shields.io/badge/Database-Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com/) [![GSAP](https://img.shields.io/badge/Animation-GSAP%203.12-88CE02?style=for-the-badge&logo=greensock&logoColor=white)](https://gsap.com/)",
+  "main": "index.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "stripe": "^23.4.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}
