@@ -12,3 +12,16 @@ An interactive, flavor-themed snack showcase and 3-pack builder built with HTML,
 - **Build Your 3-Pack (`#buildbox`):** Mix & match any 3 packets (including multiples of the same flavor) and add to basket.
 - **Basket Drawer & Checkout:** Payment method selector (including live UPI QR code), order options, and 4-step live order tracker.
 - **Supabase Integration:** Persists orders, order status updates, and First Dibs signups (`supabase_schema.sql`).
+
+## Screenshots
+| Hero Carousel | Inside the Bag |
+|---|---|
+| ![Hero Carousel](screenshots/01-hero-carousel.jpg) | ![Inside the Bag](screenshots/02-inside-story.jpg) |
+
+| Grab a Bag | Build Your 3-Pack |
+|---|---|
+| ![Grab a Bag](screenshots/03-grab-a-bag.jpg) | ![Build Your 3-Pack](screenshots/04-build-3-pack.jpg) |
+
+| Pick Your Crunch | First Dibs |
+|---|---|
+| ![Pick Your Crunch](screenshots/05-pick-your-crunch.jpg) | ![First Dibs](screenshots/06-first-dibs.jpg) |
